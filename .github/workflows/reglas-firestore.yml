@@ -1,0 +1,54 @@
+# Publica firestore.rules en Firebase (proyecto tiendita-d6f6a) cada vez que
+# cambian en main. Usa Workload Identity Federation: no hay llaves guardadas.
+name: Publicar reglas de Firestore
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - firestore.rules
+      - .github/workflows/reglas-firestore.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: reglas-firestore
+  cancel-in-progress: false
+
+env:
+  PROJECT_ID: tiendita-d6f6a
+
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: auth
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/417534370471/locations/global/workloadIdentityPools/github/providers/tiendita
+          service_account: reglas-github@tiendita-d6f6a.iam.gserviceaccount.com
+          token_format: access_token
+
+      - name: Subir y activar reglas
+        env:
+          TOKEN: ${{ steps.auth.outputs.access_token }}
+        run: |
+          set -euo pipefail
+          API="https://firebaserules.googleapis.com/v1/projects/${PROJECT_ID}"
+          body=$(jq -n --rawfile c firestore.rules \
+            '{source:{files:[{name:"firestore.rules",content:$c}]}}')
+          ruleset=$(curl -sSf -X POST "$API/rulesets" \
+            -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+            -d "$body" | jq -r .name)
+          echo "Reglas creadas: $ruleset"
+          rel="projects/${PROJECT_ID}/releases/cloud.firestore"
+          curl -sSf -X PATCH "https://firebaserules.googleapis.com/v1/$rel" \
+            -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+            -d "$(jq -n --arg n "$rel" --arg r "$ruleset" '{release:{name:$n,rulesetName:$r}}')" \
+            | jq .
+          echo "Reglas publicadas en Firestore."
