@@ -54,7 +54,7 @@ label{display:grid;gap:4px;font-size:14px;color:var(--mut);font-weight:600}
 .login{position:fixed;inset:0;z-index:8;background:var(--yel);display:grid;place-items:center;padding:16px;overflow:auto}
 .lbox{background:var(--bg);border-radius:20px;padding:24px;width:min(560px,100%);display:grid;gap:14px;box-shadow:0 10px 30px rgb(0 0 0/.25)}
 .lbox h2{margin:0;font-size:32px;line-height:1.05}
-.ulist{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px}.ulist button{min-height:64px;font-size:18px}
+.ulist{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px}.ulist button{min-height:64px;font-size:18px;white-space:normal;overflow-wrap:anywhere;line-height:1.2;padding:8px 12px}
 .ulist button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
 .pinv{display:flex;justify-content:center;gap:10px;font-size:30px;min-height:44px}.pinv i{width:18px;height:18px;border-radius:50%;border:2px solid var(--ink);display:inline-block}.pinv i.f{background:var(--ink)}
 .pad{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.pad button{min-height:64px;font-size:26px}
@@ -262,7 +262,7 @@ try{
   window.TDT={db,
     onUser:cb=>Au.onAuthStateChanged(auth,cb),
     // Un usuario puede tener otro nombre para entrar (alias/<nombre> -> {to:<usuario real>})
-    signIn:async(u,p)=>{let t=u;try{const a=await F.getDoc(F.doc(fs,'alias/'+u));if(a.exists()&&a.data()?.to)t=a.data().to}catch{}return Au.signInWithEmailAndPassword(auth,email(t),p)},
+    signIn:async(u,p)=>{let t=u;try{const a=await F.getDoc(F.doc(fs,'alias/'+u));if(a.exists()&&a.data()?.to)t=a.data().to}catch{}const c=await Au.signInWithEmailAndPassword(auth,email(t),p);c.target=t;return c},
     signOut:()=>Au.signOut(auth),
     isBootstrapped:async()=>(await F.getDoc(F.doc(fs,'meta/bootstrap'))).exists(),
     ownerId:async()=>(await F.getDoc(F.doc(fs,'meta/bootstrap'))).data()?.by||null,
@@ -643,7 +643,7 @@ function remember(un){const r=ls.get('recent',[]).filter(x=>x!==un);r.unshift(un
 $('#lbox').addEventListener('click',e=>{const u=e.target.closest('[data-u]');if(u){$('#lu').value=u.dataset.u;$('#lp').focus();$$('#lbox [data-u]').forEach(b=>b.setAttribute('aria-pressed',b===u))}});
 let tryBusy=false;
 async function tryLogin(){const un=uname($('#lu').value),v=$('#lp').value;if(!un)return toast('Escribe tu usuario');if(!v)return toast('Escribe tu contraseña');if(tryBusy)return;tryBusy=true;
-  try{await B.signIn(un,v);remember(un)}catch(e){$('#lp').value='';toast(['auth/invalid-credential','auth/wrong-password','auth/user-not-found','auth/invalid-email'].includes(e?.code)?'Usuario o contraseña incorrectos':e?.code==='auth/too-many-requests'?'Demasiados intentos. Espera unos minutos.':'No se pudo entrar ('+(e?.code||'error')+')')}
+  try{const c=await B.signIn(un,v);if(c?.target&&c.target!==un)ls.set('recent',ls.get('recent',[]).filter(x=>x!==c.target));remember(un)}catch(e){$('#lp').value='';toast(['auth/invalid-credential','auth/wrong-password','auth/user-not-found','auth/invalid-email'].includes(e?.code)?'Usuario o contraseña incorrectos':e?.code==='auth/too-many-requests'?'Demasiados intentos. Espera unos minutos.':'No se pudo entrar ('+(e?.code||'error')+')')}
   tryBusy=false}
 $('#logout').onclick=()=>{cart=[];renderCart();closeTk();B.signOut()};
 $('#myPw').onclick=()=>{modal(`<h3>Cambiar mi contraseña</h3><label>Contraseña actual<input id="mO" type="password" autocomplete="current-password"></label><label>Nueva (mínimo 8, letras y números)<input id="mP" type="password" autocomplete="new-password"></label><label>Repítela<input id="mP2" type="password" autocomplete="new-password"></label><div class="row"><button data-close>Cerrar</button><button class="pri" id="mOk">Guardar</button></div>`);
