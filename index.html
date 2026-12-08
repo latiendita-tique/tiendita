@@ -55,7 +55,7 @@ label{display:grid;gap:4px;font-size:14px;color:var(--mut);font-weight:600}
 .lbox{background:var(--bg);border-radius:20px;padding:24px;width:min(560px,100%);display:grid;gap:14px;box-shadow:0 10px 30px rgb(0 0 0/.25)}
 .lbox h2{margin:0;font-size:32px;line-height:1.05}
 .ulist{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px}.ulist button{min-height:64px;font-size:18px;padding:8px 12px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;display:block;width:100%}
-.ulist button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.ulist button[aria-pressed=true]{background:var(--ink);color:var(--bg)}.vh{position:absolute!important;width:1px!important;height:1px!important;min-height:0!important;padding:0!important;border:0!important;opacity:0;pointer-events:none}.lnk{background:none;border:0;color:var(--mut);text-decoration:underline;font-weight:600;justify-self:center}
 .pinv{display:flex;justify-content:center;gap:10px;font-size:30px;min-height:44px}.pinv i{width:18px;height:18px;border-radius:50%;border:2px solid var(--ink);display:inline-block}.pinv i.f{background:var(--ink)}
 .pad{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.pad button{min-height:64px;font-size:26px}
 #cCorte{flex:0 0 auto;white-space:nowrap}
@@ -128,7 +128,7 @@ body.tkOpen{overflow:hidden}body.tkOpen .tk{transform:none;visibility:visible;tr
 #toast{top:calc(10px + env(safe-area-inset-top));bottom:auto;width:max-content;text-align:center}
 .modal{place-items:end center;padding:0}.modal>div,.modal>div.wide{width:100%;max-height:92vh;border-radius:18px 18px 0 0;padding:18px 16px calc(16px + env(safe-area-inset-bottom))}
 .modal .row{position:sticky;bottom:calc(-16px - env(safe-area-inset-bottom));background:var(--bg);padding:10px 0 calc(16px + env(safe-area-inset-bottom));margin-bottom:calc(-16px - env(safe-area-inset-bottom))}.modal .row button{flex:1 1 auto}
-.login{padding:12px}.lbox{padding:18px;border-radius:16px}.lbox h2{font-size:26px}.ulist{grid-template-columns:repeat(auto-fill,minmax(110px,1fr))}.ulist button{min-height:52px;font-size:16px}
+.login{padding:12px;place-items:start center;padding-top:max(16px,6vh)}.lbox{padding:18px;border-radius:16px}.lbox h2{font-size:26px}.ulist{grid-template-columns:repeat(auto-fill,minmax(110px,1fr))}.ulist button{min-height:52px;font-size:16px}
 .adm{padding:10px 12px 40px}
 .tabs{display:grid;grid-template-columns:1fr 1fr;gap:6px;border:0;margin-bottom:12px}.tabs button{margin:0;border:1px solid var(--line);border-radius:10px;background:var(--card)}.tabs button[aria-selected=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .bar{gap:8px;margin-bottom:12px}.bar label{flex:1 1 140px}.bar .sp{margin-inline-start:0;flex:1 1 100%}.bar .sp button{flex:1 1 40%;padding:0 8px;font-size:15px}
@@ -636,17 +636,23 @@ function drawLogin(msg){const L=$('#lbox');
     $('#bOk').onclick=async()=>{const name=$('#bN').value.trim(),un=uname($('#bU').value),v=$('#bP').value;if(!name)return toast('Escribe tu nombre');if(un.length<3)return toast('El usuario debe tener al menos 3 letras, sin espacios');if(!okPw(v))return toast(pwMsg);if(v!==$('#bP2').value)return toast('Las contraseñas no coinciden');
       $('#bOk').disabled=true;booting=true;try{await B.bootstrap(un,v,{name,username:un,role:'superadmin',active:true,created:Date.now()},{authorizers:[name],shifts:['Mañana','Tarde'],priceTypes:['Cliente','Empleado']});remember(un);booting=false;if(me)startData()}catch(e){booting=false;toast('No se pudo crear ('+(e?.code||'error')+')');$('#bOk').disabled=false}};return}
   const rec=ls.get('recent',[]);if(rec.length>1&&!drawLogin.cleaned){drawLogin.cleaned=true;Promise.all(rec.map(u=>B.aliasOf(u))).then(to=>{const drop=to.filter(Boolean),r=ls.get('recent',[]),n=r.filter(x=>!drop.includes(x));if(n.length<r.length){ls.set('recent',n);if($('#lf')&&!$('#lu').value)drawLogin(msg)}})}
-  L.innerHTML=`<h2>Iniciar sesión</h2>${msg?`<p class="lowtxt" style="margin:0">${esc(msg)}</p>`:''}${rec.length?`<div class="ulist">${rec.map(u=>`<button type="button" data-u="${esc(u)}">${esc(u)}</button>`).join('')}</div>`:''}
-  <form id="lf" style="display:grid;gap:10px"><label>Usuario<input id="lu" autocapitalize="none" autocomplete="username"></label><label>Contraseña<input id="lp" type="password" autocomplete="current-password"></label><label style="flex-direction:row;display:flex;gap:8px;align-items:center"><input type="checkbox" id="ls" style="width:auto;min-height:0"> Mostrar contraseña</label><button class="pri go">Entrar</button></form>`;
+  const sel=loginU&&rec.includes(loginU)?loginU:null;const err=msg?`<p class="lowtxt" style="margin:0">${esc(msg)}</p>`:'';
+  const pw=`<label>Contraseña<input id="lp" type="password" autocomplete="current-password" enterkeyhint="go"></label><label style="flex-direction:row;display:flex;gap:8px;align-items:center"><input type="checkbox" id="ls" style="width:auto;min-height:0"> Mostrar contraseña</label><button class="pri go">Entrar</button>`;
+  L.innerHTML=sel?`<h2>Hola, ${esc(sel)}</h2>${err}<form id="lf" style="display:grid;gap:10px"><input id="lu" class="vh" value="${esc(sel)}" autocomplete="username" tabindex="-1" aria-hidden="true" readonly>${pw}</form><button type="button" class="lnk" id="lOther">No soy ${esc(sel)} · Otro usuario</button>`
+    :`<h2>Iniciar sesión</h2>${err}${rec.length?`<p class="sample" style="margin:0">Toca tu usuario:</p><div class="ulist">${rec.map(u=>`<button type="button" data-u="${esc(u)}">${esc(u)}</button>`).join('')}</div><p class="sample" style="margin:0">O escribe tu usuario:</p>`:''}
+  <form id="lf" style="display:grid;gap:10px"><label>Usuario<input id="lu" autocapitalize="none" autocomplete="username" enterkeyhint="next"></label>${pw}</form>`;
   $('#ls').onchange=e=>$('#lp').type=e.target.checked?'text':'password';$('#lf').onsubmit=e=>{e.preventDefault();tryLogin()};
+  if($('#lOther'))$('#lOther').onclick=()=>{loginU=null;drawLogin();$('#lu').focus()};
 }
 function remember(un){const r=ls.get('recent',[]).filter(x=>x!==un);r.unshift(un);ls.set('recent',r.slice(0,8))}
-$('#lbox').addEventListener('click',e=>{const u=e.target.closest('[data-u]');if(u){$('#lu').value=u.dataset.u;$('#lp').focus();$$('#lbox [data-u]').forEach(b=>b.setAttribute('aria-pressed',b===u))}});
+let loginU=null;
+$('#lbox').addEventListener('click',e=>{const u=e.target.closest('[data-u]');if(u){loginU=u.dataset.u;drawLogin();$('#lp').focus()}});
+$('#lbox').addEventListener('focusin',e=>{if(e.target.matches('input:not(.vh)'))setTimeout(()=>e.target.scrollIntoView({block:'center',behavior:'smooth'}),300)});
 let tryBusy=false;
 async function tryLogin(){const un=uname($('#lu').value),v=$('#lp').value;if(!un)return toast('Escribe tu usuario');if(!v)return toast('Escribe tu contraseña');if(tryBusy)return;tryBusy=true;
   try{const c=await B.signIn(un,v);if(c?.target&&c.target!==un)ls.set('recent',ls.get('recent',[]).filter(x=>x!==c.target));remember(un)}catch(e){$('#lp').value='';toast(['auth/invalid-credential','auth/wrong-password','auth/user-not-found','auth/invalid-email'].includes(e?.code)?'Usuario o contraseña incorrectos':e?.code==='auth/too-many-requests'?'Demasiados intentos. Espera unos minutos.':'No se pudo entrar ('+(e?.code||'error')+')')}
   tryBusy=false}
-$('#logout').onclick=()=>{cart=[];renderCart();closeTk();B.signOut()};
+$('#logout').onclick=()=>{loginU=null;cart=[];renderCart();closeTk();B.signOut()};
 $('#myPw').onclick=()=>{modal(`<h3>Cambiar mi contraseña</h3><label>Contraseña actual<input id="mO" type="password" autocomplete="current-password"></label><label>Nueva (mínimo 8, letras y números)<input id="mP" type="password" autocomplete="new-password"></label><label>Repítela<input id="mP2" type="password" autocomplete="new-password"></label><div class="row"><button data-close>Cerrar</button><button class="pri" id="mOk">Guardar</button></div>`);
   $('#mOk').onclick=async()=>{const v=$('#mP').value;if(!okPw(v))return toast(pwMsg);if(v!==$('#mP2').value)return toast('Las contraseñas no coinciden');
     try{await B.changePassword($('#mO').value,v);toast('Contraseña cambiada');closeM()}catch(e){toast(e?.code==='auth/invalid-credential'||e?.code==='auth/wrong-password'?'La contraseña actual no es correcta':'No se pudo cambiar ('+(e?.code||'error')+')')}}};
