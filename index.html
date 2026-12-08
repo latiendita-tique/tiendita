@@ -109,6 +109,7 @@ tr.x td{text-decoration:line-through;color:var(--mut)}
 #toast.show{opacity:1}
 .note{background:var(--yel2);border-radius:12px;padding:10px 14px;font-size:14px;margin-bottom:14px}
 .scroll{overflow-x:auto}
+#upd{position:fixed;inset:0;z-index:20;background:rgb(0 0 0/.55);display:flex;align-items:flex-start;justify-content:center;padding:calc(10px + env(safe-area-inset-top)) 12px 12px}#upd button{width:min(720px,100%);min-height:110px;background:#ff7a00;color:#fff;border:0;border-radius:18px;display:grid;gap:4px;place-content:center;text-align:center;padding:16px;box-shadow:0 8px 24px rgb(0 0 0/.35);animation:glow 1.6s ease-in-out infinite}@keyframes glow{50%{box-shadow:0 0 0 8px rgb(255 122 0/.35),0 8px 24px rgb(0 0 0/.35)}}#upd b{font-size:22px;line-height:1.15}#upd span{font-size:18px;font-weight:700;text-decoration:underline}#upd small{font-size:14px;opacity:.95}
 @media print{.top,.tabs,.bar,#tVivo,#tInv,#tCfg,#vCap,#toast,.modal,.login{display:none!important}#vAdm{display:block!important}body{background:#fff;color:#000}.kpi.main{background:#eee}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 @media(max-width:600px){
@@ -670,6 +671,18 @@ addEventListener('keydown',e=>{if(e.key!=='Escape')return;if($('#mdl').classList
 /* ---------- render ---------- */
 function renderAll(){renderShiftSel();updClose();renderGrid();renderCart();renderRecent();renderCapCorte();if(tab==='vivo')renderVivo();if(tab==='inv')renderInv();if(tab==='corte')renderCorte();if(tab==='cfg')renderCfg()}
 renderCart();
+
+/* ---------- aviso de versión nueva ----------
+   Compara la página publicada con la que está abierta; si cambió, bloquea con un aviso naranja
+   hasta que tocan "Recargar ahora". El ticket abierto se guarda y se recupera al recargar. */
+{const h=t=>{let x=2166136261;for(let i=0;i<t.length;i++){x^=t.charCodeAt(i);x=Math.imul(x,16777619)}return(x>>>0).toString(36)};
+ const url=()=>location.pathname+'?chk='+Date.now();let base=null,shown=false;
+ async function chk(){if(shown||document.hidden||!navigator.onLine)return;try{const r=await fetch(url(),{cache:'no-store'});if(!r.ok)return;const v=h(await r.text());if(base===null){base=v;return}if(v!==base)showUpd(v)}catch{}}
+ function showUpd(v){shown=true;const d=document.createElement('div');d.id='upd';d.innerHTML=`<button id="updGo"><b>Hay una versión nueva de la tiendita</b><span>Toca aquí para recargar ahora</span>${cart.length?'<small>Tu ticket abierto se guarda y aparece al recargar</small>':''}</button>`;document.body.append(d);
+   $('#updGo').onclick=()=>{if(cart.length)ls.set('pendCart',{cart,mode,ts:Date.now()});location.replace(location.pathname+'?v='+v+location.hash)}}
+ window.TDT_chk=chk;setTimeout(chk,1500);setInterval(chk,60000);document.addEventListener('visibilitychange',chk);addEventListener('online',chk);addEventListener('focus',chk);
+ const pc=ls.get('pendCart',null);if(pc){ls.set('pendCart',null);if(Date.now()-pc.ts<3600000&&Array.isArray(pc.cart)&&pc.cart.length&&!cart.length){cart=pc.cart;mode=pc.mode||'venta';renderCart();setTimeout(()=>toast('Se recuperó tu ticket abierto'),800)}}
+ if(/[?&]v=/.test(location.search))history.replaceState(history.state,'',location.pathname+location.hash)}
 
 /* ---------- conexión ---------- */
 function online(ok,t){$('#dot').classList.toggle('on',ok);$('#dotT').textContent=t}
