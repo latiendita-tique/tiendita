@@ -54,7 +54,7 @@ label{display:grid;gap:4px;font-size:14px;color:var(--mut);font-weight:600}
 .login{position:fixed;inset:0;z-index:8;background:var(--yel);display:grid;place-items:center;padding:16px;overflow:auto}
 .lbox{background:var(--bg);border-radius:20px;padding:24px;width:min(560px,100%);display:grid;gap:14px;box-shadow:0 10px 30px rgb(0 0 0/.25)}
 .lbox h2{margin:0;font-size:32px;line-height:1.05}
-.ulist{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px}.ulist button{min-height:64px;font-size:18px;white-space:normal;overflow-wrap:anywhere;line-height:1.2;padding:8px 12px}
+.ulist{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px}.ulist button{min-height:64px;font-size:18px;padding:8px 12px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;display:block;width:100%}
 .ulist button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
 .pinv{display:flex;justify-content:center;gap:10px;font-size:30px;min-height:44px}.pinv i{width:18px;height:18px;border-radius:50%;border:2px solid var(--ink);display:inline-block}.pinv i.f{background:var(--ink)}
 .pad{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.pad button{min-height:64px;font-size:26px}
@@ -262,6 +262,7 @@ try{
   window.TDT={db,
     onUser:cb=>Au.onAuthStateChanged(auth,cb),
     // Un usuario puede tener otro nombre para entrar (alias/<nombre> -> {to:<usuario real>})
+    aliasOf:async u=>{try{const a=await F.getDoc(F.doc(fs,'alias/'+u));return a.exists()?a.data()?.to||null:null}catch{return null}},
     signIn:async(u,p)=>{let t=u;try{const a=await F.getDoc(F.doc(fs,'alias/'+u));if(a.exists()&&a.data()?.to)t=a.data().to}catch{}const c=await Au.signInWithEmailAndPassword(auth,email(t),p);c.target=t;return c},
     signOut:()=>Au.signOut(auth),
     isBootstrapped:async()=>(await F.getDoc(F.doc(fs,'meta/bootstrap'))).exists(),
@@ -634,7 +635,7 @@ function drawLogin(msg){const L=$('#lbox');
   if(!boot){L.innerHTML=`<h2>Bienvenido</h2><p>Crea la cuenta del dueño (superadministrador). Después podrás dar de alta al gerente y al personal en Administración, Ajustes.</p><label>Tu nombre<input id="bN" autocomplete="name"></label><label>Usuario para entrar (sin espacios)<input id="bU" autocapitalize="none" autocomplete="username"></label><label>Contraseña (mínimo 8, letras y números)<input id="bP" type="password" autocomplete="new-password"></label><label>Repítela<input id="bP2" type="password" autocomplete="new-password"></label><button class="pri go" id="bOk">Crear y entrar</button>`;
     $('#bOk').onclick=async()=>{const name=$('#bN').value.trim(),un=uname($('#bU').value),v=$('#bP').value;if(!name)return toast('Escribe tu nombre');if(un.length<3)return toast('El usuario debe tener al menos 3 letras, sin espacios');if(!okPw(v))return toast(pwMsg);if(v!==$('#bP2').value)return toast('Las contraseñas no coinciden');
       $('#bOk').disabled=true;booting=true;try{await B.bootstrap(un,v,{name,username:un,role:'superadmin',active:true,created:Date.now()},{authorizers:[name],shifts:['Mañana','Tarde'],priceTypes:['Cliente','Empleado']});remember(un);booting=false;if(me)startData()}catch(e){booting=false;toast('No se pudo crear ('+(e?.code||'error')+')');$('#bOk').disabled=false}};return}
-  const rec=ls.get('recent',[]);
+  const rec=ls.get('recent',[]);if(rec.length>1&&!drawLogin.cleaned){drawLogin.cleaned=true;Promise.all(rec.map(u=>B.aliasOf(u))).then(to=>{const drop=to.filter(Boolean),r=ls.get('recent',[]),n=r.filter(x=>!drop.includes(x));if(n.length<r.length){ls.set('recent',n);if($('#lf')&&!$('#lu').value)drawLogin(msg)}})}
   L.innerHTML=`<h2>Iniciar sesión</h2>${msg?`<p class="lowtxt" style="margin:0">${esc(msg)}</p>`:''}${rec.length?`<div class="ulist">${rec.map(u=>`<button type="button" data-u="${esc(u)}">${esc(u)}</button>`).join('')}</div>`:''}
   <form id="lf" style="display:grid;gap:10px"><label>Usuario<input id="lu" autocapitalize="none" autocomplete="username"></label><label>Contraseña<input id="lp" type="password" autocomplete="current-password"></label><label style="flex-direction:row;display:flex;gap:8px;align-items:center"><input type="checkbox" id="ls" style="width:auto;min-height:0"> Mostrar contraseña</label><button class="pri go">Entrar</button></form>`;
   $('#ls').onchange=e=>$('#lp').type=e.target.checked?'text':'password';$('#lf').onsubmit=e=>{e.preventDefault();tryLogin()};
