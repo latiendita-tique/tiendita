@@ -57,6 +57,16 @@ service cloud.firestore {
         && request.resource.data.stock < resource.data.stock);
     }
 
+    // Cortes de turno (conteo de caja): cualquiera del personal cierra un turno a su nombre.
+    // Solo Administración, gerente y dueño pueden reabrirlo (queda tachado, no se borra).
+    match /cortes/{c} {
+      allow read: if signed();
+      allow create: if signed()
+        && request.resource.data.byId == request.auth.uid
+        && request.resource.data.cancelled == false;
+      allow update: if oficina();
+    }
+
     match /movs/{m} {
       allow read: if signed();
       // Ventas y cortesías: a su nombre, sin precio manual, y toda cortesía lleva quién la autorizó.
