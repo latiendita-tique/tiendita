@@ -1,53 +1,80 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    // Roles, de mayor a menor:
+    //   superadmin      = dueño (ve y hace todo; crea gerentes)
+    //   admin           = gerente (todo lo del negocio; crea cuentas de administracion, inventarios y vendedor)
+    //   administracion  = asistente administrativo (Administración completa, menos cuentas)
+    //   inventarios     = inventario (artículos, entradas, ajustes) + Punto de venta
+    //   vendedor        = solo Punto de venta
+    // La cuenta que creó el sistema (meta/bootstrap.by) es superadmin aunque su rol diga 'admin'.
     function userPath(uid) { return /databases/$(database)/documents/users/$(uid); }
     function bootPath() { return /databases/$(database)/documents/meta/bootstrap; }
     function me() { return get(userPath(request.auth.uid)).data; }
     function signed() { return request.auth != null && exists(userPath(request.auth.uid)) && me().active == true; }
-    function admin() { return signed() && me().role == 'admin'; }
+    function role() { return me().role; }
+    function isOwner() { return exists(bootPath()) && get(bootPath()).data.by == request.auth.uid; }
+    function superadmin() { return signed() && (role() == 'superadmin' || (role() == 'admin' && isOwner())); }
+    function gerente() { return signed() && role() in ['superadmin', 'admin']; }
+    function oficina() { return signed() && role() in ['superadmin', 'admin', 'administracion']; }
+    function almacen() { return signed() && role() in ['superadmin', 'admin', 'administracion', 'inventarios']; }
+    function staff() { return ['administracion', 'inventarios', 'vendedor']; }
 
-    // Marca de que ya existe el primer administrador
+    // Marca de que ya existe el primer usuario (el dueño). No se puede cambiar.
     match /meta/bootstrap {
       allow read: if true;
       allow create: if request.auth != null && !exists(bootPath())
-        && getAfter(userPath(request.auth.uid)).data.role == 'admin';
+        && getAfter(userPath(request.auth.uid)).data.role == 'superadmin';
     }
 
     match /users/{uid} {
-      allow read: if (request.auth != null && request.auth.uid == uid) || admin();
-      allow create: if admin() || (request.auth != null && request.auth.uid == uid
-        && !exists(bootPath()) && existsAfter(bootPath())
-        && request.resource.data.role == 'admin');
-      allow update, delete: if admin();
+      // El gerente solo ve a su personal; nunca al dueño ni a otros gerentes
+      allow read: if (request.auth != null && request.auth.uid == uid) || superadmin()
+        || (gerente() && resource.data.role in staff());
+      allow create: if (superadmin() && request.resource.data.role in ['admin'].concat(staff()))
+        || (gerente() && request.resource.data.role in staff())
+        || (request.auth != null && request.auth.uid == uid
+            && !exists(bootPath()) && existsAfter(bootPath())
+            && request.resource.data.role == 'superadmin');
+      // Nadie se cambia a sí mismo el rol ni se desactiva
+      allow update: if request.auth.uid != uid && (
+        (superadmin() && resource.data.role != 'superadmin' && request.resource.data.role in ['admin'].concat(staff()))
+        || (gerente() && resource.data.role in staff() && request.resource.data.role in staff()));
+      allow delete: if superadmin() && request.auth.uid != uid;
     }
 
     match /config/{d} {
       allow read: if signed();
-      allow write: if admin();
+      allow write: if oficina();
     }
 
     match /products/{p} {
       allow read: if signed();
-      allow create, delete: if admin();
+      allow create, delete: if almacen();
       // El vendedor solo puede bajar la existencia al vender
-      allow update: if admin() || (signed()
+      allow update: if almacen() || (signed()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stock'])
         && request.resource.data.stock < resource.data.stock);
     }
 
     match /movs/{m} {
       allow read: if signed();
-      // El vendedor solo registra ventas y cortesías a su nombre, sin precio manual,
-      // y toda cortesía lleva quién la autorizó
-      allow create: if admin() || (signed()
-        && request.resource.data.kind in ['venta', 'cortesia']
-        && request.resource.data.attendantId == request.auth.uid
-        && request.resource.data.cancelled == false
-        && request.resource.data.priceType != 'Manual'
-        && (request.resource.data.kind == 'venta'
-            || (request.resource.data.authorizedBy is string && request.resource.data.authorizedBy.size() > 0)));
-      allow update, delete: if admin();
+      // Ventas y cortesías: a su nombre, sin precio manual, y toda cortesía lleva quién la autorizó.
+      // Inventarios además registra entradas y ajustes a su nombre.
+      // Administración, gerente y dueño registran lo que sea.
+      allow create: if oficina()
+        || (almacen()
+          && request.resource.data.kind in ['entrada', 'ajuste']
+          && request.resource.data.attendantId == request.auth.uid)
+        || (signed()
+          && request.resource.data.kind in ['venta', 'cortesia']
+          && request.resource.data.attendantId == request.auth.uid
+          && request.resource.data.cancelled == false
+          && request.resource.data.priceType != 'Manual'
+          && (request.resource.data.kind == 'venta'
+              || (request.resource.data.authorizedBy is string && request.resource.data.authorizedBy.size() > 0)));
+      // Anular solo desde Administración
+      allow update, delete: if oficina();
     }
   }
 }

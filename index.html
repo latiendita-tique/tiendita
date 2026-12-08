@@ -191,9 +191,9 @@ tr.x td{text-decoration:line-through;color:var(--mut)}
 
     <div id="tCfg" hidden>
       <div class="cfg">
-        <div style="grid-column:1/-1"><h2 class="sec">Usuarios</h2><p class="sample">Cada persona entra con su usuario y contraseña. Vendedor: solo Punto de venta. Administrador: también Administración. Si alguien olvida su contraseña, desactívalo y dale de alta con un usuario nuevo; cada quien puede cambiar la suya en "Mi contraseña".</p>
+        <div style="grid-column:1/-1" id="cfgU"><h2 class="sec">Usuarios</h2><p class="sample"><span id="cfgHelp"></span> Cada persona entra con su usuario y contraseña. <b>Gerente:</b> todo, y abre cuentas del personal. <b>Administración:</b> En vivo, Inventario, Corte y Ajustes (no abre cuentas). <b>Inventarios:</b> Inventario y Punto de venta. <b>Vendedor:</b> solo Punto de venta. Si alguien olvida su contraseña, desactívalo y dale de alta con un usuario nuevo; cada quien puede cambiar la suya en "Mi contraseña".</p>
           <div class="scroll"><table class="stack"><thead><tr><th>Nombre</th><th>Usuario</th><th>Rol</th><th>Estado</th><th></th></tr></thead><tbody id="uBody"></tbody></table></div>
-          <div class="form" style="margin-top:10px"><label>Nombre<input id="uN" placeholder="Ej. María López"></label><label>Usuario (sin espacios)<input id="uU" placeholder="Ej. maria" autocapitalize="none" autocomplete="off"></label><label>Rol<select id="uR"><option value="vendedor">Vendedor</option><option value="admin">Administrador</option></select></label><label>Contraseña (mín. 8, letras y números)<input id="uP" type="password" autocomplete="new-password"></label><label>Repítela<input id="uP2" type="password" autocomplete="new-password"></label><button class="pri" id="uAdd">Dar de alta</button></div></div>
+          <div class="form" style="margin-top:10px"><label>Nombre<input id="uN" placeholder="Ej. María López"></label><label>Usuario (sin espacios)<input id="uU" placeholder="Ej. maria" autocapitalize="none" autocomplete="off"></label><label>Rol<select id="uR"></select></label><label>Contraseña (mín. 8, letras y números)<input id="uP" type="password" autocomplete="new-password"></label><label>Repítela<input id="uP2" type="password" autocomplete="new-password"></label><button class="pri" id="uAdd">Dar de alta</button></div></div>
         <div><h2 class="sec">Autorizan cortesías</h2><div class="list" id="gAu"></div><div class="add"><input id="gAuI" placeholder="Nombre"><button data-add="authorizers" data-i="gAuI">Agregar</button></div></div>
         <div><h2 class="sec">Turnos</h2><div class="list" id="gSh"></div><div class="add"><input id="gShI" placeholder="Ej. Mañana"><button data-add="shifts" data-i="gShI">Agregar</button></div></div>
         <div><h2 class="sec">Tipos de precio</h2><div class="list" id="gPt"></div><div class="add"><input id="gPtI" placeholder="Ej. Mayoreo"><button data-add="priceTypes" data-i="gPtI">Agregar</button></div></div>
@@ -229,6 +229,7 @@ try{
     signIn:(u,p)=>Au.signInWithEmailAndPassword(auth,email(u),p),
     signOut:()=>Au.signOut(auth),
     isBootstrapped:async()=>(await F.getDoc(F.doc(fs,'meta/bootstrap'))).exists(),
+    ownerId:async()=>(await F.getDoc(F.doc(fs,'meta/bootstrap'))).data()?.by||null,
     bootstrap:async(u,p,userDoc,config)=>{const c=await Au.createUserWithEmailAndPassword(auth,email(u),p);const uid=c.user.uid;await c.user.getIdToken();
       const retry=async f=>{for(let i=0;;i++){try{return await f()}catch(e){if(e?.code!=='permission-denied'||i>=5)throw e;await new Promise(r=>setTimeout(r,400*(i+1)))}}};
       await retry(()=>{const b=F.writeBatch(fs);b.set(F.doc(fs,'users/'+uid),userDoc);b.set(F.doc(fs,'meta/bootstrap'),{by:uid,ts:Date.now()});return b.commit()});
@@ -253,16 +254,33 @@ const ls={get(k,d){try{return JSON.parse(localStorage.getItem('tdt-'+k))??d}catc
 const toast=t=>{const e=$('#toast');e.textContent=t;e.classList.add('show');clearTimeout(toast.h);toast.h=setTimeout(()=>e.classList.remove('show'),2600)};
 
 const okPw=v=>v.length>=8&&/[A-Za-z]/.test(v)&&/\d/.test(v);const pwMsg='La contraseña debe tener al menos 8 caracteres, con letras y números';
-let users=[], me=null, B=null;
+let users=[], me=null, B=null, ownerId=null;
+/* ---------- roles ----------
+   superadmin = dueño (todo, crea gerentes) · admin = gerente (crea cuentas del personal)
+   administracion = Administración completa menos cuentas · inventarios = Inventario + Punto de venta · vendedor = Punto de venta */
+const ROLES={superadmin:'Superadministrador',admin:'Gerente',administracion:'Administración',inventarios:'Inventarios',vendedor:'Vendedor'};
+const STAFF=['administracion','inventarios','vendedor'];
+const roleOf=u=>u?(u.role==='admin'&&ownerId&&u.id===ownerId?'superadmin':u.role):'';
+const R_=()=>roleOf(me);
+const isSuper=()=>R_()==='superadmin';
+const isGer=()=>['superadmin','admin'].includes(R_());
+const isOfi=()=>['superadmin','admin','administracion'].includes(R_());
+const hasAdm=()=>['superadmin','admin','administracion','inventarios'].includes(R_());
+const tabsFor=()=>isOfi()?['vivo','inv','corte','cfg']:hasAdm()?['inv']:[];
+const canMake=()=>isSuper()?['admin',...STAFF]:isGer()?STAFF:[];
 let db=null, products=[], cfg={attendants:[],authorizers:[],shifts:['Mañana','Tarde'],priceTypes:['Cliente','Empleado']};
 let movs=[], selDay=today(), unsubMov=null, busy=false;
 let lastAdd=null, cart=[], mode='venta', cat='', priceType=ls.get('pt','');
 
 /* ---------- vistas ---------- */
-function route(){if(location.hash==='#admin'&&me&&me.role!=='admin'){location.hash='#captura';return}const a=location.hash==='#admin';$('#nAdm').hidden=!!me&&me.role!=='admin';$('#vCap').classList.toggle('show',!a);$('#vAdm').classList.toggle('show',a);$('#nCap').toggleAttribute('aria-current',!a);$('#nAdm').toggleAttribute('aria-current',a);if(!a)$('#nCap').setAttribute('aria-current','page');else $('#nAdm').setAttribute('aria-current','page')}
+function route(){if(location.hash==='#admin'&&me&&!hasAdm()){location.hash='#captura';return}const a=location.hash==='#admin';$('#nAdm').hidden=!!me&&!hasAdm();applyTabs();$('#vCap').classList.toggle('show',!a);$('#vAdm').classList.toggle('show',a);$('#nCap').toggleAttribute('aria-current',!a);$('#nAdm').toggleAttribute('aria-current',a);if(!a)$('#nCap').setAttribute('aria-current','page');else $('#nAdm').setAttribute('aria-current','page')}
 addEventListener('hashchange',route);route();
 let tab='vivo';
-$('#aTabs').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;tab=b.dataset.t;$$('#aTabs button').forEach(x=>x.setAttribute('aria-selected',x===b));['vivo','inv','corte','cfg'].forEach(t=>$('#t'+t[0].toUpperCase()+t.slice(1)).hidden=t!==tab);renderAll()});
+function showTab(t){tab=t;$$('#aTabs button').forEach(x=>x.setAttribute('aria-selected',x.dataset.t===t));['vivo','inv','corte','cfg'].forEach(k=>$('#t'+k[0].toUpperCase()+k.slice(1)).hidden=k!==t)}
+function applyTabs(){if(!me)return;const ok=tabsFor();$$('#aTabs button').forEach(x=>x.hidden=!ok.includes(x.dataset.t));$('#aTabs').hidden=ok.length<2;if(ok.length&&!ok.includes(tab))showTab(ok[0]);
+  $('#cfgU').hidden=!isGer();const ro=canMake().map(r=>`<option value="${r}">${ROLES[r]}</option>`).join('');if($('#uR').dataset.ro!==ro){$('#uR').innerHTML=ro;$('#uR').dataset.ro=ro;$('#uR').value='vendedor'}
+  $('#cfgHelp').textContent=isSuper()?'Tú eres el superadministrador: ves todo. Aquí das de alta al gerente y, si quieres, al resto del personal.':'Aquí das de alta al personal: vendedores, administración e inventarios.'}
+$('#aTabs').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;showTab(b.dataset.t);renderAll()});
 
 /* ---------- helpers de datos ---------- */
 const prod=id=>products.find(p=>p.id===id);
@@ -275,7 +293,7 @@ function renderCapSelectors(){
   $('#cAt').value=me?me.name:'';
   $('#cSh').innerHTML=opts(cfg.shifts,ls.get('sh',''),'Elige turno');
   if(!cfg.priceTypes.includes(priceType))priceType=cfg.priceTypes[0]||'';
-  const adm=!!me&&me.role==='admin';if(!adm&&priceType==='__m'){priceType=cfg.priceTypes[0]||'';cart.forEach(l=>l.price=priceOf(prod(l.pid),priceType))}
+  const adm=isOfi();if(!adm&&priceType==='__m'){priceType=cfg.priceTypes[0]||'';cart.forEach(l=>l.price=priceOf(prod(l.pid),priceType))}
   $('#cPt').innerHTML=opts(cfg.priceTypes,priceType)+(adm?'<option value="__m">Manual (escribir precio)</option>':'');
   if(priceType==='__m')$('#cPt').value='__m';
   $('#cAu').innerHTML=opts(cfg.authorizers,'','Elige quién autoriza');
@@ -323,7 +341,7 @@ function renderCart(){
   $$('#cMode button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.m===mode));
   $('#cMode').classList.toggle('cort',mode==='cortesia');
   $('#cAuth').classList.toggle('show',mode==='cortesia');
-  $('#cLines').innerHTML=cart.length?cart.map((l,i)=>`<div class="ln${l.pid===lastAdd?' new':''}"><b>${esc(l.name)}</b><div class="q"><button data-d="-1" data-i="${i}" aria-label="Quitar uno">−</button><b>${l.qty}</b><button data-d="1" data-i="${i}" aria-label="Agregar uno">+</button><button class="rm" data-rm="${i}" aria-label="Quitar ${esc(l.name)} del ticket" title="Quitar del ticket">×</button></div><div class="p">Precio c/u<input type="number" inputmode="decimal" min="0" step="0.5" value="${l.price}" data-i="${i}" aria-label="Precio de ${esc(l.name)}"${me&&me.role==='admin'?'':' readonly tabindex="-1"'}><span class="sub">${money(l.qty*l.price)}</span></div></div>`).join(''):'<div class="empty">Toca un artículo para agregarlo</div>';
+  $('#cLines').innerHTML=cart.length?cart.map((l,i)=>`<div class="ln${l.pid===lastAdd?' new':''}"><b>${esc(l.name)}</b><div class="q"><button data-d="-1" data-i="${i}" aria-label="Quitar uno">−</button><b>${l.qty}</b><button data-d="1" data-i="${i}" aria-label="Agregar uno">+</button><button class="rm" data-rm="${i}" aria-label="Quitar ${esc(l.name)} del ticket" title="Quitar del ticket">×</button></div><div class="p">Precio c/u<input type="number" inputmode="decimal" min="0" step="0.5" value="${l.price}" data-i="${i}" aria-label="Precio de ${esc(l.name)}"${isOfi()?'':' readonly tabindex="-1"'}><span class="sub">${money(l.qty*l.price)}</span></div></div>`).join(''):'<div class="empty">Toca un artículo para agregarlo</div>';
   $('#cTotL').textContent=mode==='cortesia'?'Valor de la cortesía':'Total a cobrar';
   $('#cTot').textContent=money(cartTotal());
   lastAdd=null;renderGrid();
@@ -331,7 +349,7 @@ function renderCart(){
   const b=$('#cGo');b.textContent=mode==='cortesia'?'Registrar cortesía · '+money(cartTotal()):'Cobrar · '+money(cartTotal());$('#cClr').hidden=!cart.length;b.className=(mode==='cortesia'?'red':'pri')+' go';b.disabled=!cart.length||!db;
 }
 $('#cLines').onclick=e=>{const x=e.target.closest('button[data-rm]');if(x){cart.splice(x.dataset.rm,1);return renderCart()}const b=e.target.closest('button[data-d]');if(!b)return;const l=cart[b.dataset.i];l.qty+=+b.dataset.d;if(l.qty<=0)cart.splice(b.dataset.i,1);renderCart()};
-$('#cLines').onchange=e=>{const i=e.target.dataset.i;if(i==null||!(me&&me.role==='admin'))return;cart[i].price=Math.max(0,parseFloat(e.target.value)||0);renderCart()};
+$('#cLines').onchange=e=>{const i=e.target.dataset.i;if(i==null||!isOfi())return;cart[i].price=Math.max(0,parseFloat(e.target.value)||0);renderCart()};
 $('#cClr').onclick=()=>{modal(`<h3>¿Cancelar este ticket?</h3><p>Se quitan todos los artículos y no se registra nada.</p><div class="row"><button data-close>No, seguir</button><button class="red" id="mOk">Sí, cancelar ticket</button></div>`);
   $('#mOk').onclick=()=>{cart=[];mode='venta';$('#cNote').value='';$('#cAu').value='';closeM();renderCart();toast('Ticket cancelado')}};
 $('#cGo').onclick=async()=>{
@@ -449,18 +467,23 @@ $('#kPdf').onclick=async()=>{
 
 /* ---------- ajustes ---------- */
 const uname=v=>v.trim().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9._-]/g,'');
-function renderUsers(){if(!users)return;$('#uBody').innerHTML=users.length?users.map(u=>`<tr><td><b>${esc(u.name)}</b>${me&&u.id===me.id?' (tú)':''}</td><td>${esc(u.username)}</td><td>${u.role==='admin'?'Administrador':'Vendedor'}</td><td>${u.active===false?'<span class="tag">Desactivado</span>':'<span class="tag e">Activo</span>'}</td><td>${me&&u.id===me.id?'':`<button data-urole="${esc(u.id)}">${u.role==='admin'?'Hacer vendedor':'Hacer administrador'}</button> <button data-uact="${esc(u.id)}">${u.active===false?'Activar':'Desactivar'}</button>`}</td></tr>`).join(''):'<tr><td colspan="5" class="empty">Sin usuarios</td></tr>'}
+const canEdit=u=>!!me&&u.id!==me.id&&canMake().includes(roleOf(u));
+const ROLE_ORD=['superadmin','admin',...STAFF];
+const uRank=u=>u.id===me?.id?-1:ROLE_ORD.indexOf(roleOf(u));
+function renderUsers(){if(!users||!me)return;const l=[me,...users.filter(u=>u.id!==me.id)].sort((a,b)=>uRank(a)-uRank(b)||String(a.name).localeCompare(String(b.name)));
+  $('#uBody').innerHTML=l.map(u=>`<tr><td><b>${esc(u.name)}</b>${u.id===me.id?' (tú)':''}</td><td>${esc(u.username)}</td><td>${canEdit(u)?`<select data-urole="${esc(u.id)}" aria-label="Rol de ${esc(u.name)}">${canMake().map(r=>`<option value="${r}"${r===roleOf(u)?' selected':''}>${ROLES[r]}</option>`).join('')}</select>`:esc(ROLES[roleOf(u)]||u.role)}</td><td>${u.active===false?'<span class="tag">Desactivado</span>':'<span class="tag e">Activo</span>'}</td><td>${canEdit(u)?`<button data-uact="${esc(u.id)}">${u.active===false?'Activar':'Desactivar'}</button>`:''}</td></tr>`).join('')}
 $('#uAdd').onclick=async()=>{const name=$('#uN').value.trim(),un=uname($('#uU').value),pw=$('#uP').value;
   if(!name)return toast('Escribe el nombre');if(un.length<3)return toast('El usuario debe tener al menos 3 letras, sin espacios');if(!okPw(pw))return toast(pwMsg);if(pw!==$('#uP2').value)return toast('Las contraseñas no coinciden');
   if(users.some(u=>u.username===un))return toast('Ese usuario ya existe');
+  const role=$('#uR').value;if(!canMake().includes(role))return toast('No puedes crear ese tipo de cuenta');
   $('#uAdd').disabled=true;
-  try{const uid=await B.createUser(un,pw);await db.doc('users/'+uid).set({name,username:un,role:$('#uR').value,active:true,created:Date.now()});['uN','uU','uP','uP2'].forEach(i=>$('#'+i).value='');toast('Usuario '+un+' dado de alta')}
+  try{const uid=await B.createUser(un,pw);await db.doc('users/'+uid).set({name,username:un,role,active:true,created:Date.now(),createdBy:me.id});['uN','uU','uP','uP2'].forEach(i=>$('#'+i).value='');toast('Usuario '+un+' dado de alta')}
   catch(e){toast(e?.code==='auth/email-already-in-use'?'Ese usuario ya existe':'No se pudo dar de alta ('+(e?.code||'error')+')')}
   $('#uAdd').disabled=false};
-const lastAdmin=u=>u.role==='admin'&&u.active!==false&&users.filter(x=>x.role==='admin'&&x.active!==false).length<=1;
-$('#uBody').onclick=async e=>{const a=e.target.closest('[data-uact]'),c=e.target.closest('[data-urole]');
-  if(c){const u=users.find(x=>x.id===c.dataset.urole);if(lastAdmin(u))return toast('Debe quedar al menos un administrador');try{await db.doc('users/'+u.id).update({role:u.role==='admin'?'vendedor':'admin'});toast('Rol cambiado')}catch{toast('No se pudo guardar')}return}
-  if(a){const u=users.find(x=>x.id===a.dataset.uact);if(lastAdmin(u))return toast('Debe quedar al menos un administrador');try{await db.doc('users/'+u.id).update({active:u.active===false});toast('Listo')}catch{toast('No se pudo guardar')}}};
+$('#uBody').onchange=async e=>{const c=e.target.closest('[data-urole]');if(!c)return;const u=users.find(x=>x.id===c.dataset.urole);if(!u||!canEdit(u)||!canMake().includes(c.value))return renderUsers();
+  try{await db.doc('users/'+u.id).update({role:c.value});toast('Ahora '+u.name+' es '+ROLES[c.value])}catch{toast('No se pudo guardar');renderUsers()}};
+$('#uBody').onclick=async e=>{const a=e.target.closest('[data-uact]');if(!a)return;const u=users.find(x=>x.id===a.dataset.uact);if(!u||!canEdit(u))return;
+  try{await db.doc('users/'+u.id).update({active:u.active===false});toast('Listo')}catch{toast('No se pudo guardar')}};
 function renderCfg(){renderUsers();[['gAu','authorizers'],['gSh','shifts'],['gPt','priceTypes']].forEach(([id,k])=>$('#'+id).innerHTML=cfg[k].map((v,i)=>`<span>${esc(v)}<button data-rm="${k}" data-i="${i}" aria-label="Quitar ${esc(v)}">×</button></span>`).join('')||'<span class="sample">Vacío</span>')}
 $('#tCfg').onclick=async e=>{const a=e.target.closest('[data-add]'),r=e.target.closest('[data-rm]');if(!a&&!r)return;
   const k=(a||r).dataset[a?'add':'rm'],arr=[...cfg[k]];
@@ -500,14 +523,14 @@ $('#iFile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f
 /* ---------- inicio de sesión ---------- */
 let unsubs=[];
 function stopSubs(){unsubs.forEach(f=>{try{f()}catch{}});unsubs=[];unsubMov?.();unsubMov=null}
-function setMe(u){me=u;$('#me').hidden=!u;$('#meN').textContent=u?u.name+(u.role==='admin'?' · Admin':''):'';$('#login').hidden=!!u;$('#cAt').value=u?u.name:'';renderCapSelectors();route();renderAll()}
+function setMe(u){me=u;$('#me').hidden=!u;$('#meN').textContent=u?u.name+' · '+(ROLES[roleOf(u)]||''):'';$('#login').hidden=!!u;$('#cAt').value=u?u.name:'';renderCapSelectors();route();renderAll()}
 function showLogin(){$('#login').hidden=false;drawLogin()}
 let boot=null;
 function drawLogin(msg){const L=$('#lbox');
   if(boot===null){L.innerHTML='<h2>La tiendita</h2><p>Conectando…</p>';return}
-  if(!boot){L.innerHTML=`<h2>Bienvenido</h2><p>Crea el primer usuario administrador. Después podrás dar de alta a las demás personas en Administración, Ajustes.</p><label>Tu nombre<input id="bN" autocomplete="name"></label><label>Usuario para entrar (sin espacios)<input id="bU" autocapitalize="none" autocomplete="username"></label><label>Contraseña (mínimo 8, letras y números)<input id="bP" type="password" autocomplete="new-password"></label><label>Repítela<input id="bP2" type="password" autocomplete="new-password"></label><button class="pri go" id="bOk">Crear y entrar</button>`;
+  if(!boot){L.innerHTML=`<h2>Bienvenido</h2><p>Crea la cuenta del dueño (superadministrador). Después podrás dar de alta al gerente y al personal en Administración, Ajustes.</p><label>Tu nombre<input id="bN" autocomplete="name"></label><label>Usuario para entrar (sin espacios)<input id="bU" autocapitalize="none" autocomplete="username"></label><label>Contraseña (mínimo 8, letras y números)<input id="bP" type="password" autocomplete="new-password"></label><label>Repítela<input id="bP2" type="password" autocomplete="new-password"></label><button class="pri go" id="bOk">Crear y entrar</button>`;
     $('#bOk').onclick=async()=>{const name=$('#bN').value.trim(),un=uname($('#bU').value),v=$('#bP').value;if(!name)return toast('Escribe tu nombre');if(un.length<3)return toast('El usuario debe tener al menos 3 letras, sin espacios');if(!okPw(v))return toast(pwMsg);if(v!==$('#bP2').value)return toast('Las contraseñas no coinciden');
-      $('#bOk').disabled=true;booting=true;try{await B.bootstrap(un,v,{name,username:un,role:'admin',active:true,created:Date.now()},{authorizers:[name],shifts:['Mañana','Tarde'],priceTypes:['Cliente','Empleado']});remember(un);booting=false;if(me)startData()}catch(e){booting=false;toast('No se pudo crear ('+(e?.code||'error')+')');$('#bOk').disabled=false}};return}
+      $('#bOk').disabled=true;booting=true;try{await B.bootstrap(un,v,{name,username:un,role:'superadmin',active:true,created:Date.now()},{authorizers:[name],shifts:['Mañana','Tarde'],priceTypes:['Cliente','Empleado']});remember(un);booting=false;if(me)startData()}catch(e){booting=false;toast('No se pudo crear ('+(e?.code||'error')+')');$('#bOk').disabled=false}};return}
   const rec=ls.get('recent',[]);
   L.innerHTML=`<h2>Iniciar sesión</h2>${msg?`<p class="lowtxt" style="margin:0">${esc(msg)}</p>`:''}${rec.length?`<div class="ulist">${rec.map(u=>`<button type="button" data-u="${esc(u)}">${esc(u)}</button>`).join('')}</div>`:''}
   <form id="lf" style="display:grid;gap:10px"><label>Usuario<input id="lu" autocapitalize="none" autocomplete="username"></label><label>Contraseña<input id="lp" type="password" autocomplete="current-password"></label><label style="flex-direction:row;display:flex;gap:8px;align-items:center"><input type="checkbox" id="ls" style="width:auto;min-height:0"> Mostrar contraseña</label><button class="pri go">Entrar</button></form>`;
@@ -524,8 +547,8 @@ $('#myPw').onclick=()=>{modal(`<h3>Cambiar mi contraseña</h3><label>Contraseña
   $('#mOk').onclick=async()=>{const v=$('#mP').value;if(!okPw(v))return toast(pwMsg);if(v!==$('#mP2').value)return toast('Las contraseñas no coinciden');
     try{await B.changePassword($('#mO').value,v);toast('Contraseña cambiada');closeM()}catch(e){toast(e?.code==='auth/invalid-credential'||e?.code==='auth/wrong-password'?'La contraseña actual no es correcta':'No se pudo cambiar ('+(e?.code||'error')+')')}}};
 
-const isAdm=()=>!!me&&me.role==='admin';
-for(const id of ['vAdm','mdl'])$('#'+id).addEventListener('click',e=>{if(id==='mdl'&&!e.target.closest('#mOk'))return;if(id==='mdl'&&corteOpen)return;if(!isAdm()&&(id==='vAdm'||$('#mdlB').dataset.adm==='1')){e.stopPropagation();e.preventDefault();toast('Solo un administrador puede hacer esto')}},true);
+const isAdm=hasAdm;
+for(const id of ['vAdm','mdl'])$('#'+id).addEventListener('click',e=>{if(id==='mdl'&&!e.target.closest('#mOk'))return;if(id==='mdl'&&corteOpen)return;if(!isAdm()&&(id==='vAdm'||$('#mdlB').dataset.adm==='1')){e.stopPropagation();e.preventDefault();toast('Tu cuenta no tiene permiso para esto')}},true);
 
 
 /* ---------- modal ---------- */
@@ -544,7 +567,7 @@ function subMovs(){unsubMov?.();movs=[];renderAll();if(!me)return;
   unsubMov=db.collection('movs').where('day','==',selDay).onSnapshot(s=>{movs=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>b.ts-a.ts);renderAll()},e=>online(false,'Sin conexión ('+e.code+')'))}
 let booting=false;
 let dataStarted=false,usersSub=false;
-function subUsers(){if(usersSub||!dataStarted||!isAdm())return;usersSub=true;unsubs.push(db.collection('users').orderBy('name').onSnapshot(s=>{users=s.docs.map(d=>({id:d.id,...d.data()}));if(tab==='cfg')renderUsers()},()=>{usersSub=false}))}
+function subUsers(){if(usersSub||!dataStarted||!isGer())return;usersSub=true;unsubs.push((isSuper()?db.collection('users'):db.collection('users').where('role','in',STAFF)).onSnapshot(s=>{users=s.docs.map(d=>({id:d.id,...d.data()}));if(tab==='cfg')renderUsers()},()=>{usersSub=false}))}
 function startSubs(uid){stopSubs();dataStarted=false;usersSub=false;
   unsubs.push(db.doc('users/'+uid).onSnapshot(s=>{const u=s.exists?{id:uid,...s.data()}:null;
     if(!u||u.active===false){if((s.metadata.fromCache||booting)&&!u)return;B.signOut();setTimeout(()=>drawLogin(u?'Tu usuario está desactivado. Habla con el administrador.':'Tu usuario no está dado de alta.'),300);return}
@@ -561,7 +584,7 @@ function startData(){if(dataStarted)return;dataStarted=true;subMovs();subUsers()
   B=window.TDT;db=B.db;
   addEventListener('online',()=>online(true,'En línea'));addEventListener('offline',()=>online(false,'Sin internet: se guarda al volver'));
   B.onUser(async user=>{
-    if(user){online(true,'En línea');startSubs(user.uid)}
+    if(user){online(true,'En línea');try{ownerId=await B.ownerId()}catch{}startSubs(user.uid)}
     else{stopSubs();me=null;users=[];products=[];movs=[];setMe(null);
       try{boot=await B.isBootstrapped()}catch{boot=true}drawLogin()}
   });
