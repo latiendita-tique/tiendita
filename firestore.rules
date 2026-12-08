@@ -43,6 +43,14 @@ service cloud.firestore {
       allow delete: if superadmin() && request.auth.uid != uid;
     }
 
+    // Otro nombre para entrar: alias/<nombre> = {to: <usuario real>}.
+    // Se lee antes de iniciar sesión, solo por nombre exacto (no se puede listar).
+    match /alias/{a} {
+      allow get: if true;
+      allow list: if false;
+      allow write: if superadmin();
+    }
+
     match /config/{d} {
       allow read: if signed();
       allow write: if oficina();

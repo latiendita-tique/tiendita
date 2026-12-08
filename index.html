@@ -260,7 +260,8 @@ try{
   const email=u=>u+DOMAIN;
   window.TDT={db,
     onUser:cb=>Au.onAuthStateChanged(auth,cb),
-    signIn:(u,p)=>Au.signInWithEmailAndPassword(auth,email(u),p),
+    // Un usuario puede tener otro nombre para entrar (alias/<nombre> -> {to:<usuario real>})
+    signIn:async(u,p)=>{let t=u;try{const a=await F.getDoc(F.doc(fs,'alias/'+u));if(a.exists()&&a.data()?.to)t=a.data().to}catch{}return Au.signInWithEmailAndPassword(auth,email(t),p)},
     signOut:()=>Au.signOut(auth),
     isBootstrapped:async()=>(await F.getDoc(F.doc(fs,'meta/bootstrap'))).exists(),
     ownerId:async()=>(await F.getDoc(F.doc(fs,'meta/bootstrap'))).data()?.by||null,
